@@ -185,6 +185,9 @@ class FramePipeline:
             :class:`~rtcosmik.front_end.estimator.EstimatorFrontEnd`.
         logger: passed to the IK solver, and used for the restarts after a gap
             and the warnings that the person may have changed.
+        imu_source: a callable giving the current raw IMU readings,
+            ``{idx: {"acc", "gyro", "angle", "t"}}``, or None without IMUs; read
+            by the Kalman filter (``settings.kf_enabled``) only.
         collision_body: also fit the person's collision body after each
             calibration, to their surface (``FrameResult.collision_body``,
             :attr:`collision_body`). The front end must locate the surface:
@@ -199,7 +202,7 @@ class FramePipeline:
     """
 
     def __init__(self, settings, calibration, subject=None, front_end=None, logger=None,
-                 collision_body=False):
+                 collision_body=False, imu_source=None):
         # Checked first: a mistyped rule must fail at startup, not after the
         # models have loaded or on the first frame.
         if settings.fusion not in FUSION_RULES:
@@ -257,6 +260,20 @@ class FramePipeline:
                 "after nobody was tracked for %.0f s",
                 ", ".join(sorted(PROPORTION_LANDMARKS - set(settings.marker_names))),
                 CHANGE_AFTER_LOST)
+        # The IMU + NLF Kalman filter (settings.kf_enabled, rtcosmik.kf.online).
+        self._imu_source = imu_source
+        self._kf = self._make_kf() if settings.kf_enabled else None
+
+    def _make_kf(self):
+        from rtcosmik.kf.online import KFOnline
+        imu = None
+        if self._imu_source is not None:
+            from rtcosmik.sensor.calibration import IMUCalibration
+            imu = IMUCalibration(self.settings, round(self.settings.kf_calib_s * self.settings.fs),
+                                 logger=self._logger)
+        self._logger.info("[KF] Kalman filter on, %s IMUs: calibrating on the first %.0f s of tracked frames",
+                          "with" if imu is not None else "without", self.settings.kf_calib_s)
+        return KFOnline(self.settings, imu, logger=self._logger)
 
     def recalibrate(self):
         """Calibrate the model anew on the next fused frame, for a new person.
@@ -277,6 +294,8 @@ class FramePipeline:
         self.collision_body = None
         self._surface_samples = []
         self._calibrated_frame = None
+        if self._kf is not None:
+            self._kf = self._make_kf()
         self._logger.info("[IK] recalibrating on the next frame the person is tracked in")
 
     def process(self, frames):
@@ -343,6 +362,9 @@ class FramePipeline:
         # included, is left out, and so is every view when all were held.
         fused = self._fusion(views, offline)
         timings["reconstruct"] = (time.perf_counter() - t_pose) * 1e3
+        raw_imu = self._imu_source() if self._imu_source is not None else None
+        if self._kf is not None and self._kf.ready and self._calibrated:
+            return self._process_kf(views, fused, offline, raw_imu, timings)
         held, fused_views, missing = fused.held, fused.views, fused.missing
         if not fused_views:
             self._lost += 1
@@ -389,6 +411,11 @@ class FramePipeline:
                       if valid_views == self.calibration.num_cameras and not held
                       else FrameStatus.DEGRADED)
         timings["ik"] = (time.perf_counter() - t_ik) * 1e3
+        if self._kf is not None and status is not FrameStatus.CALIBRATING:
+            t_kf = time.perf_counter()
+            smpl = self._smpl_world(views, fused_views) if self._kf.wants_smpl() else None
+            self._kf.collect(mks_dict, raw_imu, smpl, fused.points)
+            timings["kf"] = (time.perf_counter() - t_kf) * 1e3
         if self._watch_proportions and self._feet_seen(views, fused_views):
             self._check_proportions(mks_dict)
         if self._change:
@@ -406,6 +433,68 @@ class FramePipeline:
                            offline_views=offline, person_changed=self._person_changed,
                            collision_body=self.collision_body,
                            calibrated_model=calibrated_model, reba=reba)
+
+    def _process_kf(self, views, fused, offline, raw_imu, timings):
+        """A frame once the Kalman filter runs (rtcosmik.kf.online): its landmarks,
+        not the IIR filter's, go to the IK, also when nobody or not every landmark
+        was seen (the filter then predicts from the IMUs). Such a frame is DEGRADED."""
+        from rtcosmik.kf.online import fused_sigma
+        held, fused_views, missing = fused.held, fused.views, fused.missing
+        t_kf = time.perf_counter()
+        X = sigma = None
+        if fused_views:
+            X = fused.points
+            sigma = fused_sigma(views, fused_views, len(self.settings.marker_names))
+        markers = self._kf.step(X, sigma, raw_imu)
+        timings["kf"] = (time.perf_counter() - t_kf) * 1e3
+        mks_dict = dict(zip(self.settings.marker_names, markers))
+        t_ik = time.perf_counter()
+        q = self.solver.step(mks_dict)
+        timings["ik"] = (time.perf_counter() - t_ik) * 1e3
+        self._lost = 0
+        status = (FrameStatus.TRACKING
+                  if (len(fused_views) == self.calibration.num_cameras and not held
+                      and not missing.any())
+                  else FrameStatus.DEGRADED)
+        if fused_views and self._watch_proportions and self._feet_seen(views, fused_views):
+            self._check_proportions(mks_dict)
+        if self._change:
+            self._person_changed, self._change = self._change, None
+        if self._fits_body and fused_views:
+            self._sample_surface(status, q, offline, timings)
+        q = np.array(q, copy=True)
+        reba = self._reba(q, markers, False)
+        return FrameResult(status, fused=fused.points, markers=markers, q=q,
+                           timings_ms=timings, valid_views=len(fused_views),
+                           fused_views=fused_views, missing=missing, held_views=held,
+                           offline_views=offline, person_changed=self._person_changed,
+                           collision_body=self.collision_body, reba=reba)
+
+    def _smpl_world(self, views, used):
+        """NLF's SMPL fit of the most certain fused view, in the world: (G (24, 3, 3)
+        global segment rotations, J (24, 3) joints), or None."""
+        fit = getattr(self.front_end, "smpl", None)
+        if fit is None or not used:
+            return None
+        fits = fit()
+        if fits is None:
+            return None
+        unc = views.uncertainties
+        order = sorted(used, key=lambda c: np.nanmedian(unc[c]) if unc is not None else 0.0)
+        c = next((c for c in order if fits[c] is not None), None)
+        if c is None:
+            return None
+        from scipy.spatial.transform import Rotation
+        from rtcosmik.kf.kin import smpl_global
+        pose, joints = fits[c]
+        P = np.asarray(self.calibration.projections[c], dtype=np.float64)
+        Rc, Tc = P[:, :3], P[:, 3]
+        wR = np.asarray(self.calibration.world_R, dtype=np.float64).reshape(3, 3)
+        wT = np.asarray(self.calibration.world_T, dtype=np.float64).reshape(3)
+        J = ((np.asarray(joints, np.float64) - Tc) @ Rc) @ wR.T + wT      # cam -> reference -> world
+        pose = np.asarray(pose, np.float64).copy()
+        pose[:3] = Rotation.from_matrix(wR @ Rc.T @ Rotation.from_rotvec(pose[:3]).as_matrix()).as_rotvec()
+        return smpl_global(pose[None])[0], J
 
     def _sample_surface(self, status, q, offline, timings):
         """Sample the person's surface on this tracked frame, and fit their

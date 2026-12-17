@@ -167,6 +167,33 @@ class Settings(DefaultSettings):
     # acados_export_dir = None
     # acados_source_dir = None
 
+    ### IMU ####################################################################
+    # WT901 WiFi IMUs, one UDP port each, read live (not in --replay). Each is
+    # on the segment frame of imu_segments at the same index; only
+    # imu_active_indices are used. Their calibration is read from
+    # imu_calib_dir and refined online during the filter's calibration window
+    # (rtcosmik.sensor.calibration), as on the imu-branch.
+    # imu_enabled = False
+    # imu_ports = (1399, 1400, 1401, 1402, 1403, 1404)
+    # imu_segments = ("left_lowerleg", "right_lowerleg", "middle_head",
+    #                 "left_lowerarm", "right_lowerarm", "middle_pelvis")
+    # imu_active_indices = (0, 1, 3, 4, 5)
+    # imu_calib_dir = None              # None: <checkout>/config/imu_params
+    # imu_calib_save = True             # write the online calibration back
+    # imu_full_rot = False              # calibrate a full rotation, not a heading
+
+    ### KALMAN FILTER (IMU + NLF) ##############################################
+    # The IMU + NLF Kalman filter (rtcosmik.kf.online). For its first
+    # kf_calib_s seconds of tracked frames the pipeline runs as without it while
+    # it calibrates (move around in view); then its landmarks go to the IK in
+    # place of the filtered ones, also while nobody is seen. False: the
+    # standard pipeline, unchanged. Needs pose_estimator = "nlf".
+    # kf_enabled = False
+    # kf_calib_s = 20.0                 # s
+    # kf_smpl_every = 4                 # frames between two NLF SMPL fits in the window
+    # kf_imu_sigma_deg = 3.0            # IMU orientation noise, deg per axis
+    # kf_acc_sigma = 0.5                # pelvis acceleration noise, m/s^2/sqrt(Hz)
+
     ### TRACKED LANDMARKS ######################################################
     # The landmarks the inverse kinematics fits. Leaving some out needs no
     # regeneration; lock the joints they alone observe

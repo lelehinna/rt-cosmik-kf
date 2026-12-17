@@ -1,0 +1,32 @@
+R_seg_imu:
+  cols: 3
+  data:
+  - -0.10743448441483884
+  - -0.11471033278316888
+  - -0.9875724637267344
+  - 0.1023374683981053
+  - 0.9867694678294129
+  - -0.12574998974760399
+  - 0.9889311776460404
+  - -0.11457555111117863
+  - -0.09427390395642427
+  dt: d
+  rows: 3
+imu_index: 3
+num_samples: 670
+rmse: 6.951289446438759
+segment: left_lowerarm
+source: 'online MHE calibration 20261123_160718: median residual 7.0 deg on 670 frames'
+t_seg_imu:
+  cols: 1
+  data:
+  - 0.0
+  - 0.0
+  - 0.0
+  dt: d
+  rows: 3
+t_seg_imu_condition_number: null
+t_seg_imu_r_squared: null
+t_seg_imu_relative_rms: null
+t_seg_imu_rms_residual: null
+t_seg_imu_source: manual

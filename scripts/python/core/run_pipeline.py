@@ -157,6 +157,32 @@ def main(args):
             for i in range(NUM_CAMERAS)
         ]
 
+        # The IMUs (settings.imu_enabled), as on the imu-branch. A replay has no
+        # live IMU: listening would pair whatever is on the network now with
+        # video from another session.
+        imu_process = None
+        shared_imu_dict = imu_lock = None
+        if settings.imu_enabled and not args.replay:
+            from multiprocessing import Lock, Manager
+            from rtcosmik.sensor.sensor import IMUReceiverProcess
+            imu_manager = Manager()
+            shared_imu_dict = imu_manager.dict()
+            imu_lock = Lock()
+            for idx in range(len(settings.imu_ports)):
+                shared_imu_dict[idx] = {
+                    'data': {'acc': [0.0]*3, 'gyro': [0.0]*3, 'angle': [0.0]*3},
+                    'timestamp': 0.0}
+            # A wrong index->segment pairing never raises, so print it.
+            for idx, port in enumerate(settings.imu_ports):
+                LOGGER.info("[IMU] %d -> port %d -> %s", idx, port, settings.imu_segments[idx])
+            imu_process = IMUReceiverProcess(
+                ports=list(settings.imu_ports),
+                shared_imu_dict=shared_imu_dict,
+                lock=imu_lock,
+                stop_event=stop_event)
+        elif settings.imu_enabled and args.replay:
+            LOGGER.warning("[IMU] disabled for --replay: no live sensors to read")
+
         online_height, online_weight, online_gender = load_subject(subject_path)
         pipeline = PipelineProcess(
             settings=settings,
@@ -172,11 +198,15 @@ def main(args):
             calibration=calibration,
             frame_shape=FRAME_SHAPE,
             num_cameras=NUM_CAMERAS,
+            shared_imu_dict=shared_imu_dict,
+            imu_lock=imu_lock,
         )
 
         # Display and recording live inside the pipeline process, where the
         # calibrated model and the results already are.
         processes = camera_processes + [pipeline]
+        if imu_process is not None:
+            processes.append(imu_process)
 
         # The hotkey listener lives here, in the parent: children are started
         # with 'spawn' and get /dev/null for stdin, and reading the terminal is

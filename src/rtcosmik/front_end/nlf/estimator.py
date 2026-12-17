@@ -164,6 +164,27 @@ class NLFEstimator(PoseEstimator):
         return self._surface_model.estimate_poses_batched(
             imgs, boxes, intrinsic_matrix=self.Kt, weights=self._surface_weights, num_aug=1)
 
+    @torch.inference_mode()
+    def smpl(self):
+        """NLF's SMPL fit in the boxes of the last :meth:`estimate_from_frames`
+        call, whose images it reads: per view, ``pose`` (N, 72) axis-angle with the
+        root in the camera's frame and ``joints3d`` (N, 24, 3) in millimetres in
+        the camera's frame, the views that call dropped left empty. For the
+        Kalman filter's calibration window (rtcosmik.kf.online). The TorchScript
+        model is loaded on the first call, not optimized: ``estimate_smpl_batched``
+        does not survive ``optimize_for_inference``.
+        """
+        if self._last_query is None:
+            raise RuntimeError("smpl() needs a frame estimated first")
+        if getattr(self, "_smpl_model", None) is None:
+            self.logger.info(f"[INFO] Loading NLF model at {self.nlf_path} for its SMPL fit")
+            self._smpl_model = torch.jit.load(self.nlf_path).eval().to(self.device)
+        imgs, boxes, dropped = self._last_query
+        out = self._smpl_model.estimate_smpl_batched(
+            imgs, boxes, intrinsic_matrix=self.Kt, num_aug=1, model_name="smpl")
+        return {key: [view[:0] if i in dropped else view for i, view in enumerate(out[key])]
+                for key in ("pose", "joints3d")}
+
     def _lost_views(self, uncertainties):
         """The views with an output whose median NLF uncertainty is above
         :data:`LOST_UNCERTAINTY`: their box holds nobody."""

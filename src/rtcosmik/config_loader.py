@@ -248,6 +248,26 @@ class DefaultSettings:
     acados_export_dir: str = None
     acados_source_dir: str = None
 
+    ### IMU ###
+    # WT901 WiFi IMUs, one UDP port each (rtcosmik.sensor.sensor), as on the imu-branch.
+    imu_enabled: bool = False
+    imu_ports: tuple = (1399, 1400, 1401, 1402, 1403, 1404)
+    # The segment FRAME (pinocchio name) each IMU is on, index-aligned with imu_ports.
+    imu_segments: tuple = ("left_lowerleg", "right_lowerleg", "middle_head",
+                           "left_lowerarm", "right_lowerarm", "middle_pelvis")
+    imu_active_indices: tuple = (0, 1, 3, 4, 5)
+    imu_calib_dir: str = field(init=False, default=None)  # computed: <checkout>/config/imu_params
+    imu_calib_save: bool = True   # write each applied online calibration back to imu_calib_dir
+    imu_full_rot: bool = False    # online calibration: full rotation A instead of a heading
+
+    ### KALMAN FILTER (IMU + NLF) ###
+    # rtcosmik.kf.online: the filter's landmarks go to the IK in place of the IIR-filtered ones.
+    kf_enabled: bool = False
+    kf_calib_s: float = 20.0      # s of tracked frames before the filter starts
+    kf_smpl_every: int = 4        # NLF SMPL fit every this many frames of the window
+    kf_imu_sigma_deg: float = 3.0
+    kf_acc_sigma: float = 0.5     # m/s^2/sqrt(Hz), pelvis acceleration noise
+
     ### LANDMARKS ###
     # The landmarks NLF estimates, with their SMPL-X vertices in nlf_indices.
     marker_names: list = field(default_factory=lambda: [
@@ -340,6 +360,8 @@ class DefaultSettings:
             self.yolo_path = str(root / "weights" / "yolo" / f"{self.yolo_model}.engine")
         if self.dt is None:
             self.dt = 1 / self.fs
+        if self.imu_calib_dir is None:
+            self.imu_calib_dir = str(root / "config" / "imu_params")
 
 
 def _is_number(value):

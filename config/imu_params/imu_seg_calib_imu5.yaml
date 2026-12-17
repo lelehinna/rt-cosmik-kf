@@ -1,0 +1,32 @@
+R_seg_imu:
+  cols: 3
+  data:
+  - 0.14482872640176842
+  - -0.037098601900435235
+  - 0.9887610094182893
+  - -0.03481431675541854
+  - 0.9984870347536351
+  - 0.042562950764073355
+  - -0.9888440743401834
+  - -0.040587376928357705
+  - 0.1433180430943027
+  dt: d
+  rows: 3
+imu_index: 5
+num_samples: 716
+rmse: 5.658369570675743
+segment: middle_pelvis
+source: 'online MHE calibration 20261123_160718: median residual 5.7 deg on 716 frames'
+t_seg_imu:
+  cols: 1
+  data:
+  - 0.0
+  - 0.0
+  - 0.0
+  dt: d
+  rows: 3
+t_seg_imu_condition_number: null
+t_seg_imu_r_squared: null
+t_seg_imu_relative_rms: null
+t_seg_imu_rms_residual: null
+t_seg_imu_source: manual

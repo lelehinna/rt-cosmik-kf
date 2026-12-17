@@ -738,6 +738,20 @@ class EstimatorFrontEnd:
         return extract_views(self.estimator.surface(), self._num_cameras,
                              held=self.estimator.held_views)
 
+    def smpl(self):
+        """NLF's SMPL fit of the person in the last frame's views: per camera,
+        ``(pose (72,), joints (24, 3))``, the pose's root and the joints (metres)
+        in that camera's frame, or None for a view without the person. None when
+        the pose estimator has no SMPL fit."""
+        fit = getattr(self.estimator, "smpl", None)
+        if fit is None:
+            return None
+        out = fit()
+        return [None if len(pose) == 0 else
+                (pose[0].float().cpu().numpy().reshape(-1)[:72],
+                 joints[0].float().cpu().numpy().reshape(-1, 3)[:24] / 1000.0)
+                for pose, joints in zip(out["pose"], out["joints3d"])]
+
     def draw(self, frames):
         """``frames`` with the last call's landmarks and tracked box drawn over
         each view: the frames that call took.

@@ -1,0 +1,17 @@
+imu_index: 1
+num_samples: 676
+source: 'online MHE calibration 20261123_160718: median residual 8.7 deg on 676 frames'
+w_R_N:
+  cols: 3
+  data:
+  - -0.09833036494494082
+  - -0.9951538269683712
+  - 0.0
+  - 0.9951538269683712
+  - -0.09833036494494082
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  dt: d
+  rows: 3

@@ -16,6 +16,26 @@ import logging
 
 LOGGER = logging.getLogger(__name__)
 
+def imu_reader(shared_imu_dict, imu_lock, indices):
+    """A callable giving the latest raw reading of each IMU of ``indices``,
+    ``{idx: {"acc", "gyro", "angle", "t"}}``, from the IMU process's shared dict
+    (rtcosmik.sensor.sensor.IMUReceiverProcess); a sensor that never reported is left out."""
+    def read():
+        out = {}
+        with imu_lock:
+            for idx in indices:
+                entry = shared_imu_dict.get(idx, {})
+                data = entry.get('data', {})
+                if 'angle' not in data:
+                    continue
+                out[idx] = {'acc': list(data.get('acc', [0.0] * 3)),
+                            'gyro': list(data.get('gyro', [0.0] * 3)),
+                            'angle': list(data['angle']),
+                            't': float(entry.get('timestamp', 0.0))}
+        return out
+    return read
+
+
 # The most camera images a second the live viewer is sent: they are most of
 # its data (about 32 kB each). The rest is sent for every frame.
 LIVE_IMAGES_PER_S = 10
@@ -52,6 +72,8 @@ class PipelineProcess(Process):
             (:meth:`FramePipeline.recalibrate`); cleared here.
         report_every: seconds between two timing reports.
         logger: optional logger.
+        shared_imu_dict, imu_lock: the IMU process's shared readings, or None
+            without IMUs (settings.imu_enabled).
     """
     def __init__(self, 
                  settings,
@@ -69,6 +91,8 @@ class PipelineProcess(Process):
                  recalibrate_event=None,
                  report_every: float = 2.0,
                  logger=None,
+                 shared_imu_dict=None,
+                 imu_lock=None,
                  ):
         super().__init__(name="pipeline")
         # MP
@@ -91,6 +115,8 @@ class PipelineProcess(Process):
 
         self.calibration = calibration
         self.logger = logger or LOGGER
+        self.shared_imu_dict = shared_imu_dict
+        self.imu_lock = imu_lock
 
     def _log_live(self, recent, window_s):
         """One line per reporting window, while the session runs."""
@@ -136,11 +162,13 @@ class PipelineProcess(Process):
         # FramePipeline does: importing this module does not load the GPU stack.
         from rtcosmik.front_end.estimator import EstimatorFrontEnd
         calibration = self.calibration
+        imu_source = (imu_reader(self.shared_imu_dict, self.imu_lock, self.settings.imu_active_indices)
+                      if self.shared_imu_dict is not None and self.imu_lock is not None else None)
         pipeline = FramePipeline(
             self.settings, calibration, subject=self.subject,
             front_end=EstimatorFrontEnd(self.settings, calibration.intrinsics,
                                         image_size=(self.frame_shape[1], self.frame_shape[0])),
-            logger=self.logger)
+            logger=self.logger, imu_source=imu_source)
         # Only now is there anything to finish before ending: until here, a
         # stop ends the loading at once.
         should_stop = StopRequest(self.stop_event)
