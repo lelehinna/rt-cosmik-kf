@@ -1,126 +1,104 @@
-<p align="center">
-  <img src="docs/assets/logo.png" alt="COSMIK logo" width="150">
-</p>
-
-<h1 align="center">RT-COSMIK</h1>
+<h1 align="center">RT-COSMIK-KF</h1>
 
 <p align="center">
-  <b>Real-time, markerless, whole-body biomechanics from ordinary cameras.</b><br>
-  Joint angles of an anatomical human model, from one to four webcams, at 40&nbsp;Hz.
+  <b>Real-time whole-body biomechanics from cameras and IMUs.</b><br>
+  RT-COSMIK v1.0.0 with a live IMU + NLF Kalman filter between the pose estimator and the inverse kinematics.
 </p>
 
 <p align="center">
-  <a href="https://gepetto.github.io/rt-cosmik/"><img src="https://img.shields.io/badge/docs-book-D53920" alt="Documentation"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--2--Clause-D53920" alt="License: BSD-2-Clause"></a>
   <img src="https://img.shields.io/badge/python-3.10-D53920" alt="Python 3.10">
-  <img src="https://img.shields.io/badge/ROS%202-Humble-D53920" alt="ROS 2 Humble">
-  <img src="https://img.shields.io/badge/runs%20on-Linux%20%2B%20NVIDIA%20GPU-D53920" alt="Runs on Linux with an NVIDIA GPU">
-  <a href="https://doi.org/10.5281/zenodo.17223909"><img src="https://img.shields.io/badge/evaluated%20on-COMFI-D53920" alt="Evaluated on the COMFI dataset"></a>
+  <img src="https://img.shields.io/badge/based%20on-RT--COSMIK%20v1.0.0-D53920" alt="Based on RT-COSMIK v1.0.0">
+  <img src="https://img.shields.io/badge/status-live%20testing-D53920" alt="Status: live testing">
 </p>
 
 <p align="center">
+  <a href="#how-it-works">How it works</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#use-your-own-cameras">Your own cameras</a> ·
-  <a href="#accuracy">Accuracy</a> ·
-  <a href="#documentation">Documentation</a> ·
-  <a href="#citing-rt-cosmik">Cite</a>
+  <a href="#run-live-with-imus">Run live</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="#status">Status</a>
 </p>
 
-<p align="center">
-  <img src="docs/assets/hero.gif" width="100%" alt="Left: a camera view of a person welding with a collaborative robot, with RT-COSMIK's estimated body model drawn over them. Right: the same motion in RT-COSMIK's 3D viewer, with the robot following its recorded joint states.">
-</p>
+This repository is a fork of [RT-COSMIK](https://github.com/Gepetto/rt-cosmik)
+(LAAS-CNRS and NUS), tag `v1.0.0`. It adds one thing: a Kalman filter that
+fuses the 3D landmarks NLF estimates from the cameras with wearable IMUs, so
+that the body keeps being tracked when the cameras lose part or all of it. Its
+landmarks replace the low-pass filtered ones as input of RT-COSMIK's inverse
+kinematics; everything else (cameras, calibration, model, IK, viewer, outputs)
+is RT-COSMIK's.
 
-RT-COSMIK estimates the joint angles and the global pose of a whole-body
-biomechanical model from synchronized RGB cameras, live, at the camera rate. It
-was built for the workplace: continuous ergonomic monitoring of operators, and
-human–robot collaboration, where the robot needs to know where the operator's
-body is.
+The filter is switched on by a single setting, `kf_enabled`. Off (the default),
+this code runs exactly as RT-COSMIK v1.0.0.
 
-- **Real time.** 40 Hz with four 720p webcams on a single workstation, from
-  images to joint angles.
-- **Biomechanical.** Joint angles defined as the International Society of
-  Biomechanics recommends, on the
-  [human model of example-robot-data](https://github.com/Gepetto/example-robot-data/tree/devel/robots/human_description),
-  scaled to each person from their height, mass and sex. Every run also scores
-  each frame's posture with REBA, from the angles measured from the person's
-  neutral posture.
-- **One to four cameras.** A single camera already gives usable joint angles;
-  more cameras mainly locate the body better in the room.
-- **Moving-horizon inverse kinematics.** Each estimate is fitted over the last
-  few frames, under joint limits. The solver is generated once: a new person is
-  a parameter update, not a recompilation.
-- **Works with your robot.** Cameras are calibrated in the robot's frame, and a
-  ROS 2 node publishes joint states, markers and collision capsules.
-- **Open to other pose estimators.** Any network that returns 3D or 2D body
-  landmarks per view can replace the default one, including slower foundation
-  models for offline processing.
-
-RT-COSMIK is developed in collaboration between [LAAS-CNRS](https://www.laas.fr) and [NUS](https://www.nus.edu.sg) and builds on
-[Pinocchio](https://github.com/stack-of-tasks/pinocchio),
-[CasADi](https://web.casadi.org), [acados](https://github.com/acados/acados) and
-[fatrop](https://github.com/meco-group/fatrop), with
-[NLF](https://github.com/isarandi/nlf) as its default pose estimator.
+- **Camera + IMU fusion.** NLF landmarks of every view, fused as RT-COSMIK does,
+  and the orientations and accelerations of up to six WT901 WiFi IMUs (shanks,
+  forearms, pelvis, head).
+- **Two filters.** A joint filter estimates the orientation of 16 SMPL body
+  segments; a pelvis filter estimates the root position and velocity.
+- **Tracking through occlusion.** Frames where a landmark or the whole person
+  is not seen are still estimated, from the IMUs and the filter's prediction.
+- **Self-calibrating.** The IMU mounting and heading, and the person's body
+  (segment lengths, landmark positions on the segments), are calibrated online
+  during the first seconds of a session. No calibration pose is needed beyond
+  RT-COSMIK's own.
 
 ## How it works
 
-<p align="center">
-  <img src="docs/assets/pipeline.jpg" width="100%" alt="The RT-COSMIK pipeline: synchronized camera images, 3D landmarks estimated in each view, landmarks fused over a sliding window, and the biomechanical model fitted to them.">
-</p>
-
 For every set of synchronized images:
 
-1. **Estimate landmarks in each view.** A person detector (YOLO) finds the
-   operator and [NLF](https://github.com/isarandi/nlf) regresses 3D anatomical
-   landmarks (pelvis, spine, limbs, hands, feet, head) in each camera's frame,
-   with an uncertainty for each.
-2. **Fuse the views.** The landmarks of all cameras are brought into one frame,
-   averaged with weights from their uncertainty, then low-pass filtered.
-3. **Fit the model to the person, once.** On the first frame, while the person
-   stands still, the model is scaled to them.
-4. **Solve the inverse kinematics.** The model is fitted to the landmarks of the
-   last few frames, and the newest pose is returned: the pelvis position and
-   orientation, and 36 joint angles.
+1. **Estimate landmarks in each view.** YOLO finds the person and
+   [NLF](https://github.com/isarandi/nlf) regresses 43 3D anatomical landmarks in
+   each camera's frame, with an uncertainty for each (RT-COSMIK).
+2. **Fuse the views.** The landmarks of all cameras are brought into the world
+   frame and averaged with weights from their uncertainty (RT-COSMIK).
+3. **Read the IMUs.** The latest reading of each IMU, turned into the
+   orientation of its body segment in the world by its calibration.
+4. **Filter** (new). The joint filter predicts each segment's orientation at
+   constant angular velocity, then corrects it with the IMU orientations and with
+   the fused landmarks; the pelvis filter predicts the root from the pelvis IMU's
+   acceleration and corrects it with the four pelvis landmarks. The 43 landmarks
+   of the filter's state are the output.
+5. **Fit the model to the person, once, and solve the inverse kinematics.** As
+   in RT-COSMIK, on the filter's landmarks: the pelvis position and orientation
+   and 36 joint angles.
+
+A session starts with a **calibration window** of `kf_calib_s` seconds (20 by
+default) of frames in which the person is seen. During it the output is
+RT-COSMIK's own (landmarks low-pass filtered, then the IK) while the filter
+collects what it needs:
+
+- every frame, the IMU readings and the landmarks, to calibrate each IMU against
+  the segment frame the landmarks give (the same online calibration as the
+  imu-branch of RT-COSMIK, starting from the files in `config/imu_params`);
+- every few frames, NLF's SMPL fit of the person, to align each IMU with its
+  SMPL segment and to fit the person's body for the filter.
+
+The log then says `[KF] started`, and from the next frame on the filter's
+landmarks go to the IK, without the low-pass filter.
+
+The code of the filter is in [`src/rtcosmik/kf`](src/rtcosmik/kf), the IMU
+receiver and calibration in [`src/rtcosmik/sensor`](src/rtcosmik/sensor), and the
+hook into the pipeline in `FramePipeline._process_kf`
+([`frame_pipeline.py`](src/rtcosmik/pipeline/frame_pipeline.py)). More in
+[docs/kf-live.md](docs/kf-live.md).
 
 ## Quick start
 
-No cameras needed: this runs RT-COSMIK on a 20-second recording from the
-[COMFI dataset](https://doi.org/10.5281/zenodo.17223909), someone welding with a
-Franka robot, filmed by four cameras.
-
-> [!NOTE]
-> You need Linux, an NVIDIA GPU, [Docker](https://docs.docker.com/engine/install/)
-> and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-> The Docker image holds everything else. To install without Docker, see
-> [docs/installation.md](docs/installation.md).
-
-**1. Get the code and start the container.**
+Installation is RT-COSMIK's. You need Linux, an NVIDIA GPU, Docker and the
+NVIDIA Container Toolkit; see [docs/installation.md](docs/installation.md) to
+install without Docker.
 
 ```bash
-git clone https://github.com/Gepetto/rt-cosmik.git
-cd rt-cosmik
-docker/run.sh
-```
-
-The first run builds the image, which can take around an hour: it compiles
-CasADi, Pinocchio and acados. After that, `docker/run.sh` opens a shell in the container
-within seconds, with your checkout at `/root/workspace/rt-cosmik`. VS Code users
-can use **Dev Containers: Reopen in Container** instead.
-
-**2. Download the models and generate the solver.** Once, inside the container:
-
-```bash
-# the pose estimator and the person detector
-scripts/bash/fetch_models.sh
-# the inverse kinematics solver
+git clone https://github.com/lelehinna/rt-cosmik-kf.git
+cd rt-cosmik-kf
+docker/run.sh                     # builds the image the first time
+# inside the container, once:
+scripts/bash/fetch_models.sh      # pose estimator and person detector
 python3 scripts/python/core/run_ocp_codegen.py --backend acados --profile realtime
 ```
 
-The first downloads the network weights and builds the TensorRT engines for
-this GPU: the detector's, for each camera count and for tiled detection, and
-NLF's. The second generates and compiles the solver, one per preset, in about
-two minutes.
-
-**3. Run the sample.**
+RT-COSMIK's sample trial runs without cameras or IMUs, with the filter off:
 
 ```bash
 scripts/bash/fetch_sample.sh
@@ -128,80 +106,36 @@ python3 scripts/python/core/run_pipeline.py \
     --dataset data/comfi_sample --participant 2112 --task RobotWelding
 ```
 
-Open the URL it prints, <http://127.0.0.1:8080>, to watch the
-reconstruction: the body in 3D, in the room it was recorded in, with the
-cameras and their images, the table, and the robot moving as it was recorded;
-the joint angles and the REBA score plotted; a slider and a play button to go
-back through the run. Run from a terminal, the viewer stays open at the end
-until Enter. From another computer, forward its port over SSH:
-`ssh -L 8080:127.0.0.1:8080 <this computer>`. The results are written to
-`output/2112/RobotWelding/4cam_mhe_acados/`.
+The viewer is at <http://127.0.0.1:8080>.
 
-**4. Compare with motion capture** (optional). The sample includes the
-marker-based reference of the same trial:
+## Run live with IMUs
 
-```bash
-python3 scripts/python/eval/compare_to_mocap.py \
-    --reference data/comfi_sample/mocap/aligned/2112/RobotWelding \
-    rt-cosmik=output/2112/RobotWelding/4cam_mhe_acados \
-    --plots output/2112/eval
-```
+**What you need**: RT-COSMIK's setup (a Linux computer with an NVIDIA GPU, one to
+four calibrated USB webcams; see [Your own cameras](docs/own-cameras.md)), and
+WT901 WiFi IMUs sending to this computer, one UDP port each.
 
-It prints the error of every joint angle and marker (about 9° and 43 mm on
-average on this trial) and draws them in `output/2112/eval/`.
+**1. Calibrate the cameras and the world frame** as in RT-COSMIK
+([docs/calibration.md](docs/calibration.md)). The world frame must be Z-up (the
+floor's), as the wand gives it.
 
-## What you get
-
-| File | Contents |
-|---|---|
-| `joint_angles.csv` | One row per frame: pelvis position (m) and orientation (quaternion), then the 36 joint angles (rad), with names such as `Right_Knee_Flexion_Extension[rad]` |
-| `markers.csv` | The fused 3D landmarks (m), in the world frame |
-| `reba.csv` | One row per frame: the posture REBA score and its parts |
-| `run_info.json` | Offline runs only: the configuration of the run and the person's calibrated model |
-| `camera_<id>.mkv` | Live runs only: each camera's video, recorded as the camera streamed it |
-
-The joint names, their order and the model are described in
-[docs/outputs.md](docs/outputs.md).
-
-## Use your own cameras
-
-**What you need**
-
-- **A computer** running Linux, with an NVIDIA GPU. 40 Hz with four cameras was
-  measured with an RTX 4500 Ada and an Intel i9-14900K.
-- **One to four USB webcams** streaming 1280×720 MJPEG at 40 fps. Other
-  resolutions and rates work after setting `width`, `height` and `fs` in
-  `settings.py`.
-- **For calibration**, a printed checkerboard, and a wand (an ArUco marker on a
-  stick) to set the world frame.
-
-**1. Place the cameras.** Frame the whole working area in every view. Then
-place them for what you measure (from the paper's evaluation; see
-[Published evaluation](#published-evaluation-paper-29-dof-model)):
-
-- **Joint angles only**, for ergonomics: one camera is almost as accurate as four.
-- **Positions in the room**, for distances to a robot: put cameras on opposite
-  sides of the workspace. Two facing cameras come close to four, whereas two
-  cameras side by side double the position error.
-
-**2. Calibrate them.** [Calibration](docs/calibration.md) has the checkerboard
-and the wand to print, and shows how to use them. Set their dimensions in
-`settings.py`. Then, in the container:
+**2. Set up the IMUs.** In `settings.py`, `imu_ports` gives each IMU's port and
+`imu_segments` the segment it is strapped to, at the same index;
+`imu_active_indices` the ones to use. Check them:
 
 ```bash
-# checkerboard: each camera, then the camera pairs
-python3 scripts/python/calibration/calibrate_cameras.py --cameras 0 2 4 6
-# wand: the world frame on the floor (add --robot to put it at the robot base)
-python3 scripts/python/calibration/set_world_frame.py --cameras 0 2 4 6
+python3 scripts/python/core/run_imu.py
 ```
 
-The calibration is written to `config/cam_params/`, where RT-COSMIK reads it
-(see [Your own cameras](docs/own-cameras.md)). Camera ids are the
-`/dev/video<id>` numbers when you calibrate; the calibration records which USB
-port each camera is on, so a recabled rig is recognised later.
+It prints each IMU's rate and angles: move one sensor at a time and check that
+the right row changes.
 
-**3. Say who is in front of the cameras.** Set `human_height` (m),
-`human_weight` (kg) and `human_gender` (`'m'` or `'f'`) in `settings.py`.
+**3. Switch the filter on** in `settings.py`, and say who is in front of the
+cameras:
+
+```python
+kf_enabled = True
+human_height = 1.70; human_weight = 60.0; human_gender = "f"
+```
 
 **4. Run live.**
 
@@ -209,118 +143,62 @@ port each camera is on, so a recabled rig is recognised later.
 python3 scripts/python/core/run_pipeline.py --online --cameras 0 2 4 6
 ```
 
-Stand still and fully in view for a second when it starts: the model is fitted
-to the person on the first frame. The viewer is at the URL the session prints,
-<http://127.0.0.1:8080>: the person, in real time, with the cameras' images and
-the REBA score. From another computer, forward its port over SSH:
-`ssh -L 8080:127.0.0.1:8080 <this computer>`.
+- Stand still, fully in view, for a second: the model is scaled to you.
+- Then move for about 20 s in view, all limbs: the IMUs and the filter
+  calibrate. The log reports each IMU's calibration residual, then `[KF] started`.
+- From then on, walking out of view or being occluded keeps the estimate going.
+- Press `c` to recalibrate for a new person: the filter calibrates again too.
 
-**5. Record.** Live runs record the videos and the results to
-`output/<no_trial>/`. Name each recording with `no_trial` in `settings.py`.
-The results are written from the start; with `record_on_start = False`, press
-`s` in the terminal to start them and `q` to stop. The videos cover the whole
-session either way.
-
-To publish the results to other robot software, use the ROS 2 node in
-[`ros2/rtcosmik_ros`](ros2/rtcosmik_ros), which runs this same pipeline.
+Recording, outputs and the viewer are RT-COSMIK's (see
+[docs/live.md](docs/live.md) and [docs/outputs.md](docs/outputs.md));
+`markers.csv` holds the filter's landmarks once it runs. With `--replay` there
+are no live IMUs: the filter then runs on the cameras only.
 
 ## Configuration
 
-All configuration lives in [`settings.py`](settings.py), which lists every
-setting with what it does and its default: to change one, remove the `# ` in
-front of its line and edit the value. Command-line arguments only say which data
-to process. The settings you are most likely to change:
+Everything is in [`settings.py`](settings.py), as in RT-COSMIK: uncomment a line
+to change it. The settings this fork adds:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `preset` | `"standard"` | `"budget"` for a GPU or CPU that cannot keep up: twice the throughput, the same joint angles ([Throughput](docs/throughput.md#presets)). |
-| `cameras` | `(0, 2, 4, 6)` | The calibrated cameras to use, by calibration id. The first with a world pose is the reference. |
-| `human_height`, `human_weight`, `human_gender` | `1.80`, `70.0`, `'m'` | The person, for live runs. Offline runs read it from the dataset. |
+| `kf_enabled` | `False` | The IMU receiver and the Kalman filter. `False`: RT-COSMIK v1.0.0 unchanged. |
+| `kf_calib_s` | `20.0` | Seconds of tracked frames in the calibration window. |
+| `kf_smpl_every` | `4` | Frames between two NLF SMPL fits in the window (GPU cost). |
+| `kf_imu_sigma_deg` | `3.0` | IMU orientation noise, degrees per axis. |
+| `kf_acc_sigma` | `0.5` | Pelvis acceleration noise, m/s²/√Hz. |
+| `imu_active_indices` | `(0, 1, 3, 4, 5)` | The IMUs used, indices into `imu_ports` (one UDP port each, from 1399) and `imu_segments` (the segment each is on). |
+| `imu_calib_save` | `True` | Write the online IMU calibration back to `config/imu_params` (old files kept as `*.bak_<time>`). |
+
+The RT-COSMIK settings a live session usually changes:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `cameras` | `(0, 2, 4, 6)` | The calibrated cameras to use, by calibration id. |
+| `human_height`, `human_weight`, `human_gender` | `1.80`, `70.0`, `"m"` | The person, for live runs. |
 | `no_trial` | `"test"` | Name of the live recording: `output/<no_trial>/`. |
-| `SAVE_VID`, `SAVE_CSV`, `record_on_start` | `True`, `True`, `True` | What a live run records, and whether it starts at once. |
-| `cutoff_freq` | `10` | Low-pass filter on the landmarks (Hz): lower is smoother, higher reacts faster. |
 | `ik_type` | `"mhe"` | Moving-horizon inverse kinematics, or `"sbs"` to solve each frame on its own. |
-| `mhe_backend`, `mhe_profile` | `"acados"`, `"realtime"` | Solver, and its speed/accuracy trade-off. Regenerate the solver after changing them. |
-| `yolo_model` | `"yolov10n"` | Person detector. Run `fetch_models.sh` again after changing it. |
 
-The solver has to be regenerated after a change to what it is built from (the
-time step `fs`, the horizon `N`, the estimated landmarks): `run_ocp_codegen.py
---check` says whether it is up to date, and the pipeline refuses a stale one.
+All of RT-COSMIK's settings are described in
+[docs/configuration.md](docs/configuration.md).
 
-## Accuracy
+## Status
 
-RT-COSMIK is evaluated on [COMFI](https://doi.org/10.5281/zenodo.17223909), a
-dataset of industrial tasks recorded with cameras and marker-based motion
-capture at once. This release's defaults (the full model, four cameras), run on
-36 COMFI trials of 6 participants, are off motion capture by 10.7° over the
-joint angles, 26 mm at the pelvis and 56 mm over the markers, on average; their
-posture REBA is within 0.71 points of motion capture's, at the same risk level
-on 71 % of frames. Details in [docs/accuracy.md](docs/accuracy.md).
+Work in progress, for live testing. Checked so far: RT-COSMIK's unit tests pass,
+and the filter runs on synthetic data (about 6 ms per frame on the CPU). Not yet
+measured live or against motion capture.
 
-### Published evaluation (paper, 29-DoF model)
+Compared with the offline study the filter comes from, this version uses no
+learned motion prior (RobustCap, ProbIP) and no foot-contact update: segments
+without an IMU follow the landmarks only, and the root is predicted from the
+pelvis IMU's acceleration.
 
-The paper evaluated an earlier configuration on 18 participants performing six
-demanding industrial tasks (two of them with a collaborative robot), against
-motion capture processed through the same model. These figures compare camera
-layouts and methods; they do not validate this release's defaults.
+## Based on RT-COSMIK
 
-<p align="center">
-  <img src="docs/assets/tasks.jpg" width="100%" alt="The six tasks of the evaluation. Top: RT-COSMIK's estimate drawn over a camera image. Bottom: the same instant in 3D, with the motion capture reference in black, RT-COSMIK in green, and a 2D-keypoint baseline in yellow.">
-</p>
-<p align="center"><sub>
-Top: RT-COSMIK's estimate (NLF-3D) drawn over one camera image. Bottom: the same
-instant in 3D, with the motion capture reference in black and a 2D-keypoint
-baseline (RTMPose+LSTM) in yellow.
-</sub></p>
-
-| Cameras | Joint angles (RMSE) | Position (marker error) | Hand–robot distance (RMSE) | Processing rate |
-|---|---|---|---|---|
-| 4 | **9.7°** | **53 mm** | **24 mm** | 43 Hz |
-| 2, facing each other | 10.0° | 61 mm | 32 mm | 58 Hz |
-| 2, side by side | 10.0° | 111 mm | 43 mm | 58 Hz |
-| 1 | 10.5° | 124 mm | 58 mm | 73 Hz |
-
-Means across participants, whole body, on an RTX 4500 Ada GPU and an Intel
-i9-14900K. On the same data, a 2D-keypoint baseline (RTMPose with OpenCap's
-marker augmenter) reached 13.1° with four cameras. Errors are lowest on the
-trunk and legs (3 to 4° for lumbar and knee flexion) and highest on elbow
-pronation–supination and ankle inversion–eversion. The evaluation's model had
-the thoracic and wrist joints frozen (29 degrees of freedom), with a 7-frame
-horizon and a 5 Hz filter (the defaults are the full model, 10 frames and
-10 Hz); details are in the paper.
-
-## Related repositories
-
-| Repository | What it is for |
-|---|---|
-| [COMFI](https://doi.org/10.5281/zenodo.17223909) | Multimodal industrial dataset used for the evaluation: videos, motion capture, robot states, forces |
-| [comfi-examples](https://github.com/Gepetto/comfi-examples) | Scripts to download and visualize COMFI |
-
-## Documentation
-
-The [RT-COSMIK book](https://gepetto.github.io/rt-cosmik/) gathers the guides,
-how-tos and the API reference generated from the code. Its pages can also be
-read here:
-
-- [Quick start](docs/getting-started.md): the sample trial, from the install to the comparison with motion capture
-- [Your own cameras](docs/own-cameras.md): placing, calibrating and running a rig
-- [Installation](docs/installation.md): the Docker image, the VS Code dev container, a native install
-- [Overview](docs/overview.md): how the pipeline works, and where each stage lives in the code
-- [Configuration](docs/configuration.md): every setting of `settings.py`
-- [Throughput](docs/throughput.md): what each front-end setting and preset costs, and which to choose
-- [Outputs and the human model](docs/outputs.md): files, joint names, units and frames
-- [Data format and camera conventions](docs/data-format.md): running on your own recordings
-- [Recorded data and evaluation](docs/offline.md): batch processing and comparison with motion capture
-- [Live capture](docs/live.md): cameras, recording, replays and timings
-- [Inverse kinematics](docs/inverse-kinematics.md): solvers, profiles and code generation
-- [Accuracy](docs/accuracy.md): this release against motion capture, and the paper's evaluation
-- How-to: [use your own pose estimator](docs/howto/pose-estimator.md),
-  [run the IK on your own markers](docs/howto/ik-from-markers.md),
-  [publish to ROS 2](docs/howto/ros2.md)
-
-## Citing RT-COSMIK
-
-If you use RT-COSMIK in your work, please cite:
+RT-COSMIK is developed by [LAAS-CNRS](https://www.laas.fr) and
+[NUS](https://www.nus.edu.sg); its documentation is the
+[RT-COSMIK book](https://gepetto.github.io/rt-cosmik/), and the pages of
+[`docs/`](docs) other than `kf-live.md` are its own. If you use this work,
+please cite RT-COSMIK:
 
 > Maxime Sabbah\*, Kahina Chalabi\*, Mohamed Adjel, Mathilde Lalanne, Leslie
 > Zhuye Lu, Harold Soh, Guilhem Saurel, Bruno Watier and Vincent Bonnet,
@@ -341,27 +219,6 @@ If you use RT-COSMIK in your work, please cite:
 }
 ```
 
-If you use the sample data or COMFI, please also cite:
-
-```bibtex
-@article{chalabi2026comfi,
-  title   = {{COMFI}: A multimodal industrial human motion dataset for markerless motion capture and collaborative robotics},
-  author  = {Chalabi, K. and others},
-  journal = {The International Journal of Robotics Research},
-  year    = {2026},
-  doi     = {10.1177/02783649261468361}
-}
-```
-
-## Acknowledgments
-
-This work was supported by the French ANR-23-CE33-0010 HERCULES project. We
-thank Dr Ajay Sathya (Inria Willow) and Dr Lander Vanroye (KU Leuven) for their
-help on the CasADi and fatrop integrations, and Dr István Sárándi (Real Virtual
-Humans) for his insights on integrating NLF.
-
 ## License
 
-RT-COSMIK is released under the [BSD 2-Clause license](LICENSE). Questions, bug
-reports and contributions are welcome through
-[GitHub issues](https://github.com/Gepetto/rt-cosmik/issues).
+[BSD 2-Clause](LICENSE), as RT-COSMIK.
