@@ -208,12 +208,6 @@ human_height = 1.70; human_weight = 60.0; human_gender = "f"
 python3 scripts/python/core/run_pipeline.py --online --cameras 0 2 4 6
 ```
 
-| Warning | Meaning |
-|---|---|
-| `[IMU] <i> -> '<segment>': no calibration files` | online calibration only (head IMU, first run) |
-| `[KF] RobustCap needs an IMU on SMPL segments ...` | an IMU is missing: KF runs with `kf_prior = "none"` |
-| `[KF] RobustCap did not start (...)` | check `rc_dir` / `rc_python`: KF runs with `kf_prior = "none"` |
-
 | Output | Where |
 |---|---|
 | landmarks (KF once running) | `output/<no_trial>/markers.csv` |
