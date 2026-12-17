@@ -64,14 +64,14 @@ flowchart LR
 ```text
 rt-cosmik-kf/
 ├── settings.py                      # + IMU and KALMAN FILTER sections
-├── config/imu_params/               # IMU calibration yaml (from imu-branch)
+├── config/imu_params/               # IMU calibration yaml
 ├── scripts/python/core/
 │   ├── run_pipeline.py              # starts the IMU receiver when kf_enabled
-│   └── run_imu.py                   # IMU check (from imu-branch)
+│   └── run_imu.py                   # IMU check
 ├── src/rtcosmik/
 │   ├── sensor/                      # IMU receiver + calibration
-│   │   ├── sensor.py                #   WT901 UDP receiver (imu-branch)
-│   │   ├── alignment.py             #   (imu-branch)
+│   │   ├── sensor.py                #   WT901 UDP receiver
+│   │   ├── alignment.py
 │   │   └── calibration.py           #   IMUCalibration: yaml + online solve_ab
 │   ├── kf/                          # Kalman filter
 │   │   ├── online.py                #   KFOnline: calib -> align -> run
