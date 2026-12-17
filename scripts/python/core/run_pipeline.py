@@ -157,12 +157,12 @@ def main(args):
             for i in range(NUM_CAMERAS)
         ]
 
-        # The IMUs (settings.imu_enabled), as on the imu-branch. A replay has no
+        # The IMUs, read by the Kalman filter (settings.kf_enabled), as on the imu-branch. A replay has no
         # live IMU: listening would pair whatever is on the network now with
         # video from another session.
         imu_process = None
         shared_imu_dict = imu_lock = None
-        if settings.imu_enabled and not args.replay:
+        if settings.kf_enabled and not args.replay:
             from multiprocessing import Lock, Manager
             from rtcosmik.sensor.sensor import IMUReceiverProcess
             imu_manager = Manager()
@@ -180,8 +180,8 @@ def main(args):
                 shared_imu_dict=shared_imu_dict,
                 lock=imu_lock,
                 stop_event=stop_event)
-        elif settings.imu_enabled and args.replay:
-            LOGGER.warning("[IMU] disabled for --replay: no live sensors to read")
+        elif settings.kf_enabled and args.replay:
+            LOGGER.warning("[IMU] disabled for --replay: no live sensors to read; the filter runs on NLF only")
 
         online_height, online_weight, online_gender = load_subject(subject_path)
         pipeline = PipelineProcess(

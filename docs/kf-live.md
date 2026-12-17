@@ -9,9 +9,11 @@ pipeline is RT-COSMIK v1.0.0, unchanged.
 In `settings.py`:
 
 ```python
-imu_enabled = True        # start the IMU receiver (WT901 WiFi, one UDP port per sensor)
-kf_enabled = True         # the filter's landmarks go to the IK
+kf_enabled = True         # starts the IMU receiver (WT901 WiFi, one UDP port per sensor);
+                          # the filter's landmarks go to the IK
 ```
+
+With `--replay` there are no live IMUs: the filter then runs on NLF only.
 
 Then run the live pipeline as usual (`scripts/python/core/run_pipeline.py --online`).
 `scripts/python/core/run_imu.py` checks the sensors first (rate, and which index moves).
@@ -31,7 +33,7 @@ Then run the live pipeline as usual (`scripts/python/core/run_pipeline.py --onli
 
 | Part | Where |
 |---|---|
-| IMU receiver (from imu-branch) | `src/rtcosmik/sensor/sensor.py`, started by `run_pipeline.py` when `imu_enabled` |
+| IMU receiver (from imu-branch) | `src/rtcosmik/sensor/sensor.py`, started by `run_pipeline.py` when `kf_enabled` |
 | IMU calibration (from imu-branch): yaml in `config/imu_params`, refined online against the landmarks' segment frames | `src/rtcosmik/sensor/calibration.py` |
 | Joint filter (16 SMPL segment orientations), pelvis filter (root position / velocity) | `src/rtcosmik/kf/joint_filter.py`, `pelvis_filter.py` |
 | Per-frame order, calibration window | `src/rtcosmik/kf/online.py` |

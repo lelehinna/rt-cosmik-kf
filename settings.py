@@ -168,12 +168,12 @@ class Settings(DefaultSettings):
     # acados_source_dir = None
 
     ### IMU ####################################################################
-    # WT901 WiFi IMUs, one UDP port each, read live (not in --replay). Each is
+    # WT901 WiFi IMUs, one UDP port each, read live with kf_enabled (not in
+    # --replay). Each is
     # on the segment frame of imu_segments at the same index; only
     # imu_active_indices are used. Their calibration is read from
     # imu_calib_dir and refined online during the filter's calibration window
     # (rtcosmik.sensor.calibration), as on the imu-branch.
-    # imu_enabled = False
     # imu_ports = (1399, 1400, 1401, 1402, 1403, 1404)
     # imu_segments = ("left_lowerleg", "right_lowerleg", "middle_head",
     #                 "left_lowerarm", "right_lowerarm", "middle_pelvis")
@@ -186,8 +186,9 @@ class Settings(DefaultSettings):
     # The IMU + NLF Kalman filter (rtcosmik.kf.online). For its first
     # kf_calib_s seconds of tracked frames the pipeline runs as without it while
     # it calibrates (move around in view); then its landmarks go to the IK in
-    # place of the filtered ones, also while nobody is seen. False: the
-    # standard pipeline, unchanged. Needs pose_estimator = "nlf".
+    # place of the filtered ones, also while nobody is seen. It starts the IMU
+    # receiver too. False: the standard pipeline, unchanged. Needs the NLF
+    # pose estimator.
     # kf_enabled = False
     # kf_calib_s = 20.0                 # s
     # kf_smpl_every = 4                 # frames between two NLF SMPL fits in the window

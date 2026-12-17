@@ -73,7 +73,7 @@ class PipelineProcess(Process):
         report_every: seconds between two timing reports.
         logger: optional logger.
         shared_imu_dict, imu_lock: the IMU process's shared readings, or None
-            without IMUs (settings.imu_enabled).
+            without IMUs (read with settings.kf_enabled).
     """
     def __init__(self, 
                  settings,

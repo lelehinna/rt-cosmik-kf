@@ -249,8 +249,8 @@ class DefaultSettings:
     acados_source_dir: str = None
 
     ### IMU ###
-    # WT901 WiFi IMUs, one UDP port each (rtcosmik.sensor.sensor), as on the imu-branch.
-    imu_enabled: bool = False
+    # WT901 WiFi IMUs, one UDP port each (rtcosmik.sensor.sensor), as on the imu-branch;
+    # read live when kf_enabled.
     imu_ports: tuple = (1399, 1400, 1401, 1402, 1403, 1404)
     # The segment FRAME (pinocchio name) each IMU is on, index-aligned with imu_ports.
     imu_segments: tuple = ("left_lowerleg", "right_lowerleg", "middle_head",
