@@ -229,6 +229,8 @@ ALLOWED = {
     "preset": ("standard", "budget"),
     "pose_estimator": ("nlf", "instanthmr"),
     "instanthmr_model": ("medium-commercial", "medium"),
+    "kf_prior": ("robustcap", "none"),
+    "rc_device": ("cpu", "cuda"),
 }
 
 #: A realistic mistake for each of them.

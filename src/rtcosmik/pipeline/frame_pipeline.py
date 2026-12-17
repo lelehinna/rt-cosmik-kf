@@ -264,6 +264,11 @@ class FramePipeline:
         self._imu_source = imu_source
         self._kf = self._make_kf() if settings.kf_enabled else None
 
+    def close(self):
+        """Stop what the Kalman filter runs in a child process (RobustCap)."""
+        if self._kf is not None:
+            self._kf.close()
+
     def _make_kf(self):
         from rtcosmik.kf.online import KFOnline
         imu = None
@@ -295,6 +300,7 @@ class FramePipeline:
         self._surface_samples = []
         self._calibrated_frame = None
         if self._kf is not None:
+            self._kf.close()
             self._kf = self._make_kf()
         self._logger.info("[IK] recalibrating on the next frame the person is tracked in")
 
@@ -445,7 +451,12 @@ class FramePipeline:
         if fused_views:
             X = fused.points
             sigma = fused_sigma(views, fused_views, len(self.settings.marker_names))
-        markers = self._kf.step(X, sigma, raw_imu)
+        vis_bad = False
+        if fused_views and self.settings.kf_vis_gate:
+            from rtcosmik.kf.online import pelvis_out_of_view
+            vis_bad = pelvis_out_of_view(views, fused_views, self._kf.pel,
+                                         self.settings.width, self.settings.height)
+        markers = self._kf.step(X, sigma, raw_imu, vis_bad=vis_bad)
         timings["kf"] = (time.perf_counter() - t_kf) * 1e3
         mks_dict = dict(zip(self.settings.marker_names, markers))
         t_ik = time.perf_counter()

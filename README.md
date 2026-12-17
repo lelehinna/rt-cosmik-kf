@@ -32,10 +32,13 @@ The filter is switched on by a single setting, `kf_enabled`. Off (the default),
 this code runs exactly as RT-COSMIK v1.0.0.
 
 - **Camera + IMU fusion.** NLF landmarks of every view, fused as RT-COSMIK does,
-  and the orientations and accelerations of up to six WT901 WiFi IMUs (shanks,
-  forearms, pelvis, head).
+  and six WT901 WiFi IMUs (shanks, forearms, head, pelvis).
+- **Learned inertial prior.** [RobustCap](https://github.com/shaohua-pan/RobustCap)
+  run IMU-only gives every body segment's orientation and the root velocity,
+  which the filter fuses with the cameras (the configuration that did best in
+  the offline study, "v10 C").
 - **Two filters.** A joint filter estimates the orientation of 16 SMPL body
-  segments; a pelvis filter estimates the root position and velocity.
+  segments; a pelvis filter estimates the root position.
 - **Tracking through occlusion.** Frames where a landmark or the whole person
   is not seen are still estimated, from the IMUs and the filter's prediction.
 - **Self-calibrating.** The IMU mounting and heading, and the person's body
@@ -52,13 +55,16 @@ For every set of synchronized images:
    each camera's frame, with an uncertainty for each (RT-COSMIK).
 2. **Fuse the views.** The landmarks of all cameras are brought into the world
    frame and averaged with weights from their uncertainty (RT-COSMIK).
-3. **Read the IMUs.** The latest reading of each IMU, turned into the
-   orientation of its body segment in the world by its calibration.
+3. **Read the IMUs and run RobustCap.** The latest reading of each IMU, turned
+   into the orientation and acceleration of its body segment in the world by its
+   calibration, goes through RobustCap IMU-only: the 24 SMPL segment rotations and
+   the regressed root velocity.
 4. **Filter** (new). The joint filter predicts each segment's orientation at
-   constant angular velocity, then corrects it with the IMU orientations and with
-   the fused landmarks; the pelvis filter predicts the root from the pelvis IMU's
-   acceleration and corrects it with the four pelvis landmarks. The 43 landmarks
-   of the filter's state are the output.
+   constant angular velocity, then corrects it with RobustCap's rotations and with
+   the fused landmarks; the pelvis filter predicts the root with RobustCap's
+   velocity and corrects it with the four pelvis landmarks. While the pelvis is
+   outside the image, the landmarks are not used. The 43 landmarks of the
+   filter's state are the output.
 5. **Fit the model to the person, once, and solve the inverse kinematics.** As
    in RT-COSMIK, on the filter's landmarks: the pelvis position and orientation
    and 36 joint angles.
@@ -74,7 +80,9 @@ collects what it needs:
 - every few frames, NLF's SMPL fit of the person, to align each IMU with its
   SMPL segment and to fit the person's body for the filter.
 
-The log then says `[KF] started`, and from the next frame on the filter's
+Then RobustCap starts on the calibrated IMUs, and for `kf_rc_align_s` more
+seconds (5 by default) each segment's rotation from RobustCap's frame to NLF's
+SMPL frame is fitted. The log then says `[KF] started`, and from the next frame on the filter's
 landmarks go to the IK, without the low-pass filter.
 
 The code of the filter is in [`src/rtcosmik/kf`](src/rtcosmik/kf), the IMU
@@ -98,6 +106,15 @@ scripts/bash/fetch_models.sh      # pose estimator and person detector
 python3 scripts/python/core/run_ocp_codegen.py --backend acados --profile realtime
 ```
 
+RobustCap is not part of this repository. Install it as its
+[README](https://github.com/shaohua-pan/RobustCap) says, in its own Python 3.11
+environment, with its weights (`sig_mp`) and the SMPL model it needs
+(`models/SMPL_male.pkl`, from [smpl.is.tue.mpg.de](https://smpl.is.tue.mpg.de)).
+`rc_dir` in `settings.py` is its folder, holding `src/` (its code), `venv/` (its
+virtual environment) and `work/` (`models/`, `data/weights/`); `rc_python` is its
+Python 3.11. Without it, `kf_prior = "none"` runs the filter on the calibrated
+IMUs alone.
+
 RT-COSMIK's sample trial runs without cameras or IMUs, with the filter off:
 
 ```bash
@@ -111,8 +128,10 @@ The viewer is at <http://127.0.0.1:8080>.
 ## Run live with IMUs
 
 **What you need**: RT-COSMIK's setup (a Linux computer with an NVIDIA GPU, one to
-four calibrated USB webcams; see [Your own cameras](docs/own-cameras.md)), and
-WT901 WiFi IMUs sending to this computer, one UDP port each.
+four calibrated USB webcams; see [Your own cameras](docs/own-cameras.md)), six
+WT901 WiFi IMUs sending to this computer, one UDP port each, on the forearms, the
+shanks, the head and the pelvis, and RobustCap installed (see
+[Quick start](#quick-start)).
 
 **1. Calibrate the cameras and the world frame** as in RT-COSMIK
 ([docs/calibration.md](docs/calibration.md)). The world frame must be Z-up (the
@@ -144,8 +163,10 @@ python3 scripts/python/core/run_pipeline.py --online --cameras 0 2 4 6
 ```
 
 - Stand still, fully in view, for a second: the model is scaled to you.
-- Then move for about 20 s in view, all limbs: the IMUs and the filter
-  calibrate. The log reports each IMU's calibration residual, then `[KF] started`.
+- Then move for about 25 s in view, all limbs: the IMUs, RobustCap's alignment
+  and the filter calibrate. The log reports each IMU's calibration residual,
+  RobustCap's alignment, then `[KF] started`. An IMU without calibration files in
+  `config/imu_params` (the head's, at first) is calibrated online only.
 - From then on, walking out of view or being occluded keeps the estimate going.
 - Press `c` to recalibrate for a new person: the filter calibrates again too.
 
@@ -164,9 +185,14 @@ to change it. The settings this fork adds:
 | `kf_enabled` | `False` | The IMU receiver and the Kalman filter. `False`: RT-COSMIK v1.0.0 unchanged. |
 | `kf_calib_s` | `20.0` | Seconds of tracked frames in the calibration window. |
 | `kf_smpl_every` | `4` | Frames between two NLF SMPL fits in the window (GPU cost). |
-| `kf_imu_sigma_deg` | `3.0` | IMU orientation noise, degrees per axis. |
-| `kf_acc_sigma` | `0.5` | Pelvis acceleration noise, m/s²/√Hz. |
-| `imu_active_indices` | `(0, 1, 3, 4, 5)` | The IMUs used, indices into `imu_ports` (one UDP port each, from 1399) and `imu_segments` (the segment each is on). |
+| `kf_imu_sigma_deg` | `3.0` | IMU orientation noise, degrees per axis (`kf_prior = "none"`). |
+| `kf_prior` | `"robustcap"` | RobustCap IMU-only drives the filter; `"none"`: the calibrated IMU orientations and the pelvis IMU's acceleration. |
+| `kf_rc_align_s` | `5.0` | Seconds after the calibration window to align RobustCap to NLF. |
+| `kf_rot_sigma_deg`, `kf_vel_sigma` | `3.0`, `0.2` | RobustCap's rotation (deg per axis) and root velocity (m/s) noise. |
+| `kf_vis_gate` | `True` | No landmark update while the pelvis is outside the image. |
+| `rc_device` | `"cpu"` | Where RobustCap runs (`"cuda"`: the GPU). About 17 ms a frame on the CPU. |
+| `kf_acc_sigma` | `0.5` | Pelvis acceleration noise, m/s²/√Hz (`kf_prior = "none"`). |
+| `imu_active_indices` | `(0, 1, 2, 3, 4, 5)` | The IMUs used, indices into `imu_ports` (one UDP port each, from 1399) and `imu_segments` (the segment each is on). |
 | `imu_calib_save` | `True` | Write the online IMU calibration back to `config/imu_params` (old files kept as `*.bak_<time>`). |
 
 The RT-COSMIK settings a live session usually changes:
@@ -187,10 +213,11 @@ Work in progress, for live testing. Checked so far: RT-COSMIK's unit tests pass,
 and the filter runs on synthetic data (about 6 ms per frame on the CPU). Not yet
 measured live or against motion capture.
 
-Compared with the offline study the filter comes from, this version uses no
-learned motion prior (RobustCap, ProbIP) and no foot-contact update: segments
-without an IMU follow the landmarks only, and the root is predicted from the
-pelvis IMU's acceleration.
+The filter follows the offline study's best configuration (v10 C: RobustCap
+IMU-only rotations for every segment, aligned to NLF's SMPL frames, its regressed
+root velocity, the pelvis visibility gate, no foot contact). RobustCap was trained
+at 60 Hz and runs here once per processed frame, at the camera rate, without
+resampling. RobustCap and the filter add about 17 ms and 6 ms a frame on the CPU.
 
 ## Based on RT-COSMIK
 

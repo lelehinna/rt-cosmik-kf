@@ -177,7 +177,7 @@ class Settings(DefaultSettings):
     # imu_ports = (1399, 1400, 1401, 1402, 1403, 1404)
     # imu_segments = ("left_lowerleg", "right_lowerleg", "middle_head",
     #                 "left_lowerarm", "right_lowerarm", "middle_pelvis")
-    # imu_active_indices = (0, 1, 3, 4, 5)
+    # imu_active_indices = (0, 1, 2, 3, 4, 5)  # RobustCap needs all six
     # imu_calib_dir = None              # None: <checkout>/config/imu_params
     # imu_calib_save = True             # write the online calibration back
     # imu_full_rot = False              # calibrate a full rotation, not a heading
@@ -193,7 +193,22 @@ class Settings(DefaultSettings):
     # kf_calib_s = 20.0                 # s
     # kf_smpl_every = 4                 # frames between two NLF SMPL fits in the window
     # kf_imu_sigma_deg = 3.0            # IMU orientation noise, deg per axis
-    # kf_acc_sigma = 0.5                # pelvis acceleration noise, m/s^2/sqrt(Hz)
+    # kf_acc_sigma = 0.5                # pelvis acceleration noise, m/s^2/sqrt(Hz), prior "none"
+    # What drives the filter: "robustcap", RobustCap IMU-only's segment
+    # rotations and root velocity (the offline study's v10 C; needs RobustCap
+    # installed, below, and all six IMUs); "none", the calibrated IMU
+    # orientations and the pelvis IMU's acceleration.
+    # kf_prior = "robustcap"            # "robustcap" or "none"
+    # kf_rc_align_s = 5.0               # s after kf_calib_s, aligning RobustCap to NLF
+    # kf_rot_sigma_deg = 3.0            # RobustCap rotation noise, deg per axis
+    # kf_vel_sigma = 0.2                # RobustCap root velocity noise, m/s
+    # kf_vis_gate = True                # no landmark update while the pelvis is off the image
+    # RobustCap's installation, not part of this repository: its code in
+    # rc_dir/src, its venv in rc_dir/venv, its weights and SMPL model in
+    # rc_dir/work; its Python 3.11; and the device it runs on.
+    # rc_dir = "/root/robustcap"
+    # rc_python = "/root/.local/share/uv/python/cpython-3.11-linux-x86_64-gnu/bin/python3.11"
+    # rc_device = "cpu"                 # "cpu" or "cuda"
 
     ### TRACKED LANDMARKS ######################################################
     # The landmarks the inverse kinematics fits. Leaving some out needs no

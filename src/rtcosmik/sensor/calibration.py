@@ -158,6 +158,8 @@ class IMUCalibration:
         self.calib = []          # [(idx, segment, R_seg_imu, cw_R_ne)]
         self._pairs, self._prev, self.done = {}, {}, set()
         self._stamp = None
+        self.no_yaml = set()     # IMUs without calibration files: calibrated online only
+        self.failed = set()      # of those, the ones the window could not calibrate: not used
         self._load()
         self.segs = {idx: seg for idx, seg, _, _ in self.calib
                      if hasattr(model_utils, f"get_{POSE_ALIAS.get(seg, seg)}_pose")}
@@ -169,8 +171,12 @@ class IMUCalibration:
             world_path = os.path.join(d, f"imu_world_calib_imu{idx}.yaml")
             seg_path = os.path.join(d, f"imu_seg_calib_imu{idx}.yaml")
             if not os.path.exists(world_path) or not os.path.exists(seg_path):
-                raise FileNotFoundError(f"IMU enabled but calibration missing for IMU {idx}: "
-                                        f"{world_path} / {seg_path}")
+                # No yaml yet (a new sensor, e.g. the head's): the online calibration starts from the yaw grid.
+                self.logger.warning("[IMU] %d -> '%s': no calibration files in %s, calibrated online only",
+                                    idx, seg, d)
+                self.calib.append((idx, seg, np.eye(3), np.eye(3)))
+                self.no_yaml.add(idx)
+                continue
             with open(world_path) as handle:
                 cw_R_ne = np.array(yaml.safe_load(handle)['w_R_N']['data']).reshape(3, 3)
             with open(seg_path) as handle:
@@ -191,7 +197,7 @@ class IMUCalibration:
         out = {}
         for idx, _seg, R_seg_imu, cw_R_ne in self.calib:
             d = raw.get(idx)
-            if d is None:
+            if d is None or idx in self.failed:
                 continue
             out[idx] = (cw_R_ne @ euler_to_R(d['angle']) @ R_seg_imu.T,
                         R_seg_imu @ np.asarray(d['acc'], float))
@@ -228,7 +234,7 @@ class IMUCalibration:
         msg = "median residual %.1f deg (%d/%d frames kept, start: %s) vs yaml %.1f deg"
         args = (float(np.median(res)), int(keep.sum()), len(res), "5-deg yaw grid" if grid else "yaml",
                 float(np.median(res_yaml)))
-        if np.median(res) >= np.median(res_yaml):
+        if idx not in self.no_yaml and np.median(res) >= np.median(res_yaml):
             self.logger.info("[IMU] %d '%s': online calibration NOT applied, the yaml fits better: " + msg,
                              idx, seg, *args)
             return
@@ -245,8 +251,10 @@ class IMUCalibration:
                 self._solve(idx)
             else:
                 self.done.add(idx)
-                self.logger.warning("[IMU] %d: only %d frames in the calibration window, yaml calibration kept",
-                                    idx, n)
+                if idx in self.no_yaml:
+                    self.failed.add(idx)
+                self.logger.warning("[IMU] %d: only %d frames in the calibration window, %s", idx, n,
+                                    "NOT calibrated" if idx in self.no_yaml else "yaml calibration kept")
 
     def _save(self, idx, seg, R_seg_imu, cw_R_ne, med_res, n_kept):
         """Write an applied online calibration back to imu_calib_dir, the old files kept as *.bak_<run start>."""

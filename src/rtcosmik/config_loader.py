@@ -53,6 +53,8 @@ CHOICES = {
     "preset": tuple(PRESETS),
     "pose_estimator": ("nlf", "instanthmr"),
     "instanthmr_model": ("medium-commercial", "medium"),
+    "kf_prior": ("robustcap", "none"),
+    "rc_device": ("cpu", "cuda"),
 }
 
 #: The model's articulated joints, the names ``locked_joints`` may use, in the
@@ -255,7 +257,7 @@ class DefaultSettings:
     # The segment FRAME (pinocchio name) each IMU is on, index-aligned with imu_ports.
     imu_segments: tuple = ("left_lowerleg", "right_lowerleg", "middle_head",
                            "left_lowerarm", "right_lowerarm", "middle_pelvis")
-    imu_active_indices: tuple = (0, 1, 3, 4, 5)
+    imu_active_indices: tuple = (0, 1, 2, 3, 4, 5)   # RobustCap (kf_prior) needs all six
     imu_calib_dir: str = field(init=False, default=None)  # computed: <checkout>/config/imu_params
     imu_calib_save: bool = True   # write each applied online calibration back to imu_calib_dir
     imu_full_rot: bool = False    # online calibration: full rotation A instead of a heading
@@ -266,7 +268,19 @@ class DefaultSettings:
     kf_calib_s: float = 20.0      # s of tracked frames before the filter starts
     kf_smpl_every: int = 4        # NLF SMPL fit every this many frames of the window
     kf_imu_sigma_deg: float = 3.0
-    kf_acc_sigma: float = 0.5     # m/s^2/sqrt(Hz), pelvis acceleration noise
+    kf_acc_sigma: float = 0.5     # m/s^2/sqrt(Hz), pelvis acceleration noise (kf_prior "none")
+    # "robustcap": RobustCap IMU-only gives the segment rotations and the root velocity (offline v10 C);
+    # "none": calibrated IMU orientations and the pelvis IMU's acceleration.
+    kf_prior: str = "robustcap"
+    kf_rc_align_s: float = 5.0    # s after kf_calib_s: RobustCap -> NLF SMPL frame alignment
+    kf_rot_sigma_deg: float = 3.0  # RobustCap rotation noise, deg per axis
+    kf_vel_sigma: float = 0.2     # m/s, RobustCap root velocity noise
+    kf_vis_gate: bool = True      # no landmark update while the pelvis is outside the image
+    # RobustCap's installation (not part of this repository): src/, venv/, work/ in rc_dir,
+    # and its Python 3.11; rc_device runs it on the CPU or the GPU.
+    rc_dir: str = "/root/robustcap"
+    rc_python: str = "/root/.local/share/uv/python/cpython-3.11-linux-x86_64-gnu/bin/python3.11"
+    rc_device: str = "cpu"
 
     ### LANDMARKS ###
     # The landmarks NLF estimates, with their SMPL-X vertices in nlf_indices.

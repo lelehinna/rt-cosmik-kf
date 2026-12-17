@@ -266,6 +266,7 @@ class PipelineProcess(Process):
                             t_report = now
 
         finally:
+            pipeline.close()
             self._log_timing(stage_ms, skipped)
             display.close()
             if view is not None:

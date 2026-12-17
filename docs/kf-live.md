@@ -40,10 +40,13 @@ Then run the live pipeline as usual (`scripts/python/core/run_pipeline.py --onli
 | Hook into the pipeline | `FramePipeline.process` / `_process_kf` in `src/rtcosmik/pipeline/frame_pipeline.py` |
 | NLF SMPL fit (calibration window only) | `NLFEstimator.smpl` |
 
-Per frame after the window: pelvis predict (pelvis IMU specific force) -> joint filter
-predict, IMU orientation updates, NLF landmark update -> pelvis NLF update on the 4
+Per frame after the window: pelvis predict (RobustCap's root velocity) -> joint filter
+predict, RobustCap rotation updates, NLF landmark update -> pelvis NLF update on the 4
 pelvis landmarks -> the 43 landmarks of the state to the IK.
 
-Not in this version: learned rotation / root-velocity priors (RobustCap, ProbIP) and
-the foot-contact update of the offline study. Segments without an IMU follow the NLF
-landmarks only.
+With `kf_prior = "robustcap"` (the default) RobustCap IMU-only
+(`src/rtcosmik/kf/robustcap.py`, run in its own Python by `robustcap_server.py`) gives
+every segment's rotation and the root velocity, as in the offline study's v10 C; the
+pelvis filter is then `PelvisVelFilter`. With `kf_prior = "none"`: the calibrated IMU
+orientations, and the pelvis IMU's acceleration (`PelvisPosFilter`). Not in this
+version: the foot-contact update.

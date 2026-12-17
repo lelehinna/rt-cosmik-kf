@@ -68,3 +68,39 @@ class PelvisPosFilter:
 
     def pos_cov(self):
         return self.P[3:6, 3:6]
+
+
+class PelvisVelFilter:
+    """Ported from the offline fusion (kf2/pelvis_filter.py ``PelvisVelFilter``, v5), without the contact part and
+    the chi2 gate. State p only; velocity is not a state: predict with a root velocity v_hat from a learned prior
+    (RobustCap's regressed root velocity, world, m/s), p <- p + v_hat dt, Sigma_pp += sigma_v^2 dt^2 I (sigma_v
+    hand-set). NLF update as PelvisPosFilter's: the 4 pelvis markers, position only, R_p fixed."""
+
+    def __init__(self, p0, c, sigma_v):
+        self.p = np.array(p0, float); self.c = c; self.sv = float(sigma_v)
+        self.P = np.diag([0.05 ** 2] * 3)
+        self.v = np.full(3, np.nan)
+
+    def predict(self, v_hat, dt):
+        self.p = self.p + np.asarray(v_hat, float) * dt
+        self.P = self.P + self.sv ** 2 * dt ** 2 * np.eye(3)
+
+    def update_nlf(self, M, sig, Rp, iters=3):
+        ok = np.isfinite(M).all(1) & (np.nan_to_num(sig, nan=9.0) <= SIG_GATE)
+        if not ok.any():
+            return None
+        s2 = np.maximum(np.nan_to_num(sig, nan=1.0), SIG_MK_MIN) ** 2
+        H = np.tile(np.eye(3), (int(ok.sum()), 1))
+        p0 = self.p.copy(); y = (M - (p0 + self.c @ Rp.T))[ok].reshape(-1); dx = np.zeros(3)
+        for it in range(iters):
+            r = M - ((p0 + dx) + self.c @ Rp.T)
+            wts = np.where(ok, (NU + 3) / (NU + np.nan_to_num((r ** 2).sum(1)) / s2), np.nan)
+            S = H @ self.P @ H.T + np.diag(np.repeat(s2[ok] / wts[ok], 3))
+            K = np.linalg.solve(S, H @ self.P).T
+            dx = K @ y
+        self.p = p0 + dx
+        self.P = self.P - K @ H @ self.P; self.P = 0.5 * (self.P + self.P.T)
+        return wts
+
+    def pos_cov(self):
+        return self.P
