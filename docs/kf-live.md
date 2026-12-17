@@ -23,7 +23,8 @@ Then run the live pipeline as usual (`scripts/python/core/run_pipeline.py --onli
    runs as without the filter (NLF -> IIR -> IK) while the filter calibrates: move
    around in view, all limbs. The log says `[IMU] ... calibration updated online`
    per IMU, `[KF] IMU ... -> SMPL segment ...` and then `[KF] started`.
-3. From then on the filter's landmarks go to the IK, without the IIR filter, also
+3. From then on the IIR-filtered NLF landmarks update the filter, and the filter's
+   landmarks go to the IK, also
    on frames where nobody or not every landmark is seen (the filter then predicts
    from the IMUs; such frames are DEGRADED).
 
@@ -41,7 +42,7 @@ Then run the live pipeline as usual (`scripts/python/core/run_pipeline.py --onli
 | NLF SMPL fit (calibration window only) | `NLFEstimator.smpl` |
 
 Per frame after the window: pelvis predict (RobustCap's root velocity) -> joint filter
-predict, RobustCap rotation updates, NLF landmark update -> pelvis NLF update on the 4
+predict, RobustCap rotation updates, NLF landmark update (IIR-filtered) -> pelvis NLF update on the 4
 pelvis landmarks -> the 43 landmarks of the state to the IK.
 
 With `kf_prior = "robustcap"` (the default) RobustCap IMU-only

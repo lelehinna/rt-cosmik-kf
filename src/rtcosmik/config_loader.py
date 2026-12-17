@@ -263,7 +263,7 @@ class DefaultSettings:
     imu_full_rot: bool = False    # online calibration: full rotation A instead of a heading
 
     ### KALMAN FILTER (IMU + NLF) ###
-    # rtcosmik.kf.online: the filter's landmarks go to the IK in place of the IIR-filtered ones.
+    # rtcosmik.kf.online: NLF -> IIR -> the filter's update; its landmarks go to the IK.
     kf_enabled: bool = False
     kf_calib_s: float = 20.0      # s of tracked frames before the filter starts
     kf_smpl_every: int = 4        # NLF SMPL fit every this many frames of the window

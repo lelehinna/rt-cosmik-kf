@@ -23,9 +23,9 @@
 This repository is a fork of [RT-COSMIK](https://github.com/Gepetto/rt-cosmik)
 (LAAS-CNRS and NUS), tag `v1.0.0`. It adds one thing: a Kalman filter that
 fuses the 3D landmarks NLF estimates from the cameras with wearable IMUs, so
-that the body keeps being tracked when the cameras lose part or all of it. Its
-landmarks replace the low-pass filtered ones as input of RT-COSMIK's inverse
-kinematics; everything else (cameras, calibration, model, IK, viewer, outputs)
+that the body keeps being tracked when the cameras lose part or all of it. It
+sits between RT-COSMIK's low-pass filter and its inverse kinematics: the
+filtered NLF landmarks update it, and its landmarks go to the IK; everything else (cameras, calibration, model, IK, viewer, outputs)
 is RT-COSMIK's.
 
 The filter is switched on by a single setting, `kf_enabled`. Off (the default),
@@ -53,15 +53,16 @@ For every set of synchronized images:
 1. **Estimate landmarks in each view.** YOLO finds the person and
    [NLF](https://github.com/isarandi/nlf) regresses 43 3D anatomical landmarks in
    each camera's frame, with an uncertainty for each (RT-COSMIK).
-2. **Fuse the views.** The landmarks of all cameras are brought into the world
-   frame and averaged with weights from their uncertainty (RT-COSMIK).
+2. **Fuse and filter the views.** The landmarks of all cameras are brought into
+   the world frame, averaged with weights from their uncertainty, then low-pass
+   filtered (RT-COSMIK).
 3. **Read the IMUs and run RobustCap.** The latest reading of each IMU, turned
    into the orientation and acceleration of its body segment in the world by its
    calibration, goes through RobustCap IMU-only: the 24 SMPL segment rotations and
    the regressed root velocity.
 4. **Filter** (new). The joint filter predicts each segment's orientation at
    constant angular velocity, then corrects it with RobustCap's rotations and with
-   the fused landmarks; the pelvis filter predicts the root with RobustCap's
+   the filtered landmarks; the pelvis filter predicts the root with RobustCap's
    velocity and corrects it with the four pelvis landmarks. While the pelvis is
    outside the image, the landmarks are not used. The 43 landmarks of the
    filter's state are the output.
@@ -83,7 +84,7 @@ collects what it needs:
 Then RobustCap starts on the calibrated IMUs, and for `kf_rc_align_s` more
 seconds (5 by default) each segment's rotation from RobustCap's frame to NLF's
 SMPL frame is fitted. The log then says `[KF] started`, and from the next frame on the filter's
-landmarks go to the IK, without the low-pass filter.
+landmarks go to the IK.
 
 The code of the filter is in [`src/rtcosmik/kf`](src/rtcosmik/kf), the IMU
 receiver and calibration in [`src/rtcosmik/sensor`](src/rtcosmik/sensor), and the

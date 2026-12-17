@@ -185,8 +185,8 @@ class Settings(DefaultSettings):
     ### KALMAN FILTER (IMU + NLF) ##############################################
     # The IMU + NLF Kalman filter (rtcosmik.kf.online). For its first
     # kf_calib_s seconds of tracked frames the pipeline runs as without it while
-    # it calibrates (move around in view); then its landmarks go to the IK in
-    # place of the filtered ones, also while nobody is seen. It starts the IMU
+    # it calibrates (move around in view); then the filtered landmarks update
+    # it and its landmarks go to the IK, also while nobody is seen. It starts the IMU
     # receiver too. False: the standard pipeline, unchanged. Needs the NLF
     # pose estimator.
     # kf_enabled = False

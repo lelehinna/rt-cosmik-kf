@@ -263,6 +263,7 @@ class FramePipeline:
         # The IMU + NLF Kalman filter (settings.kf_enabled, rtcosmik.kf.online).
         self._imu_source = imu_source
         self._kf = self._make_kf() if settings.kf_enabled else None
+        self._kf_gap = False   # nobody seen since the low-pass filter last ran, with the Kalman filter on
 
     def close(self):
         """Stop what the Kalman filter runs in a child process (RobustCap)."""
@@ -441,16 +442,31 @@ class FramePipeline:
                            calibrated_model=calibrated_model, reba=reba)
 
     def _process_kf(self, views, fused, offline, raw_imu, timings):
-        """A frame once the Kalman filter runs (rtcosmik.kf.online): its landmarks,
-        not the IIR filter's, go to the IK, also when nobody or not every landmark
-        was seen (the filter then predicts from the IMUs). Such a frame is DEGRADED."""
+        """A frame once the Kalman filter runs (rtcosmik.kf.online): NLF's fused
+        landmarks, low-pass filtered as without it, update the filter, and the
+        filter's landmarks go to the IK, also when nobody or not every landmark was
+        seen (the filter then predicts from the IMUs). Such a frame is DEGRADED.
+
+        The low-pass filter is fed one frame per seen frame: a landmark not seen
+        takes the Kalman filter's current position as its input (and is left out of
+        the update), and after a frame where nobody was seen the low-pass filter
+        restarts, as without the Kalman filter."""
         from rtcosmik.kf.online import fused_sigma
         held, fused_views, missing = fused.held, fused.views, fused.missing
         t_kf = time.perf_counter()
         X = sigma = None
         if fused_views:
-            X = fused.points
+            points = np.array(fused.points, copy=True)
+            if missing.any():
+                points[missing] = self._kf.markers()[missing]
+            if self._kf_gap:
+                self._filter = MarkerFilter(len(self.settings.marker_names), self.settings)
+                self._kf_gap = False
+            X = np.array(self._filter(points), dtype=float, copy=True)
+            X[missing] = np.nan
             sigma = fused_sigma(views, fused_views, len(self.settings.marker_names))
+        else:
+            self._kf_gap = True
         vis_bad = False
         if fused_views and self.settings.kf_vis_gate:
             from rtcosmik.kf.online import pelvis_out_of_view

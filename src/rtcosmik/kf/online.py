@@ -2,9 +2,9 @@
 
 :class:`KFOnline` runs the two filters of the offline fusion frame by frame:
 the joint filter (:class:`~rtcosmik.kf.joint_filter.JointKF`, 16 SMPL segment
-orientations) and the pelvis filter (root position), and gives the 43
-landmarks of its state to the inverse kinematics in place of the IIR-filtered
-ones.
+orientations) and the pelvis filter (root position), and is updated with
+the IIR-filtered NLF landmarks; the 43 landmarks of its state go to the inverse
+kinematics.
 
 ``settings.kf_prior`` chooses what the filters are driven by:
 
@@ -278,6 +278,10 @@ class KFOnline:
     # ------------------------------------------------------------------
     # filtering
     # ------------------------------------------------------------------
+
+    def markers(self):
+        """(M, 3) landmarks of the current state."""
+        return self.jk.markers(self.pf.p)
 
     def step(self, X, sigma, raw_imu, vis_bad=False):
         """One frame after the calibration: the filters' landmarks (M, 3) in the world.
