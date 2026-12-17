@@ -39,7 +39,7 @@ flowchart LR
     CAM["Cameras 1-4"] --> NLF["YOLO + NLF<br/>43 landmarks / view"]
     NLF --> FUS["Fusion<br/>inverse-variance, world"]
     FUS --> IIR["IIR low-pass"]
-    IMU["6 x WT901 IMU<br/>UDP"] --> CAL["IMU calibration<br/>(imu-branch)"]
+    IMU["6 x WT901 IMU<br/>UDP"] --> CAL["IMU calibration"]
     CAL --> RC["RobustCap IMU-only<br/>24 rotations + root velocity"]
     RC --> KF
     IIR --> KF["Kalman filter<br/>joint EKF SO3^16 + pelvis filter"]
@@ -207,15 +207,6 @@ human_height = 1.70; human_weight = 60.0; human_gender = "f"
 # 4. run
 python3 scripts/python/core/run_pipeline.py --online --cameras 0 2 4 6
 ```
-
-| t | Subject does | Expected log |
-|---|---|---|
-| 0 s | stand still, fully in view | `[KF] Kalman filter on, 6 IMUs: calibrating ...` · `[IMU] <i> -> '<segment>'` |
-| 0–20 s | move all limbs, in view | – |
-| ~20 s | keep moving | `[IMU] <i> '<segment>': calibration updated online` (or `NOT applied`) · `[KF] IMU <i> '<segment>' -> SMPL segment <j>: median residual ...` · `[KF] RobustCap IMU-only running` |
-| ~25 s | keep moving | `[KF] RobustCap -> NLF SMPL frames aligned ...` · `[KF] started after ...` |
-| > 25 s | test: occlusion, walk out of view | skeleton keeps moving; status `DEGRADED` when landmarks are held |
-| any | press `c` | recalibrate person + KF |
 
 | Warning | Meaning |
 |---|---|
