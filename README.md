@@ -27,8 +27,8 @@
 |---|---|
 | Base | [RT-COSMIK](https://github.com/Gepetto/rt-cosmik) `v1.0.0` (LAAS-CNRS, NUS) |
 | Adds | Kalman filter: NLF landmarks + 6 WT901 IMUs + [RobustCap](https://github.com/shaohua-pan/RobustCap) IMU-only prior |
-| Gain | tracking continues through occlusion and out of view |
-| Switch | one setting, `kf_enabled` (off = RT-COSMIK v1.0.0 unchanged) |
+| Objective | full-body pose every frame, in and out of view |
+| Switch | `kf_enabled = True` |
 
 ## Framework
 
