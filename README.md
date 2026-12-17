@@ -1,14 +1,12 @@
 <h1 align="center">RT-COSMIK-KF</h1>
 
 <p align="center">
-  <b>Real-time whole-body biomechanics from cameras + IMUs.</b><br>
-  RT-COSMIK v1.0.0 + a live IMU / NLF Kalman filter before the inverse kinematics.
+  <b>Real-time whole-body biomechanics from 1-4 cameras + 6 IMUs.</b>
 </p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-BSD--2--Clause-D53920" alt="License: BSD-2-Clause"></a>
   <img src="https://img.shields.io/badge/python-3.10-D53920" alt="Python 3.10">
-  <img src="https://img.shields.io/badge/based%20on-RT--COSMIK%20v1.0.0-D53920" alt="Based on RT-COSMIK v1.0.0">
   <img src="https://img.shields.io/badge/status-live%20testing-D53920" alt="Status: live testing">
 </p>
 
@@ -26,7 +24,7 @@
 | | |
 |---|---|
 | Base | [RT-COSMIK](https://github.com/Gepetto/rt-cosmik) `v1.0.0` (LAAS-CNRS, NUS) |
-| Adds | Kalman filter: NLF landmarks + 6 WT901 IMUs + [RobustCap](https://github.com/shaohua-pan/RobustCap) IMU-only prior |
+| Adds | Kalman filter: NLF landmarks + WT901 IMUs + [RobustCap](https://github.com/shaohua-pan/RobustCap) IMU-only prior |
 | Objective | full-body pose every frame, in and out of view |
 | Switch | `kf_enabled = True` |
 
@@ -82,14 +80,13 @@ rt-cosmik-kf/
 │   │   └── robustcap_server.py      #   runs in RobustCap's Python 3.11
 │   ├── pipeline/frame_pipeline.py   # _process_kf: IIR -> KF -> IK
 │   └── front_end/nlf/estimator.py   # + NLF SMPL fit (calibration window)
-└── docs/kf-live.md                  # details
+└── docs/kf-live.md
 ```
 
 ## Performance (offline)
 
-> **Offline** results of the same filter (offline study, config v10 C), single
-> camera, CPU. **Not** a live measurement. "in / out" = person in / out of the
-> camera view. Best per column in bold.
+> Offline study (config v10 C), single camera, CPU; not live. in / out = person
+> in / out of view. Bold = best.
 
 **TotalCapture, 46 runs (23 sequences × 2 cameras)**
 
@@ -173,15 +170,7 @@ python3 scripts/python/core/run_pipeline.py \
 
 ## Live test
 
-**Hardware**
-
-| Item | Count | Note |
-|---|---|---|
-| USB webcam | 1–4 | calibrated, [Your own cameras](docs/own-cameras.md) |
-| WT901 WiFi IMU | 6 | one UDP port each, from 1399 |
-| GPU computer | 1 | Linux, NVIDIA |
-
-| IMU | 0 | 1 | 2 | 3 | 4 | 5 |
+| WT901 IMU | 0 | 1 | 2 | 3 | 4 | 5 |
 |---|---|---|---|---|---|---|
 | UDP port (`imu_ports`) | 1399 | 1400 | 1401 | 1402 | 1403 | 1404 |
 | Segment (`imu_segments`) | left shank | right shank | head | left forearm | right forearm | pelvis |
@@ -190,8 +179,8 @@ python3 scripts/python/core/run_pipeline.py \
 **Steps**
 
 ```bash
-# 1. cameras + Z-up world frame, as RT-COSMIK
-#    -> docs/calibration.md
+# 1. calibrate cameras + Z-up world frame, as RT-COSMIK
+#    -> docs/own-cameras.md, docs/calibration.md
 
 # 2. IMUs: move one sensor at a time, check the right row changes
 python3 scripts/python/core/run_imu.py
@@ -230,7 +219,7 @@ python3 scripts/python/core/run_pipeline.py --online --cameras 0 2 4 6
 | `kf_imu_sigma_deg` | `3.0` | IMU rotation noise, ° / axis (`kf_prior = "none"`) |
 | `kf_acc_sigma` | `0.5` | pelvis acceleration noise, m/s²/√Hz (`kf_prior = "none"`) |
 | `kf_vis_gate` | `True` | no landmark update while the pelvis is out of the image |
-| `rc_device` | `"cpu"` | RobustCap on `"cpu"` (~17 ms) or `"cuda"` |
+| `rc_device` | `"cpu"` | RobustCap on `"cpu"` or `"cuda"` |
 | `imu_active_indices` | `(0, 1, 2, 3, 4, 5)` | IMUs used, indices into `imu_ports` / `imu_segments` |
 | `imu_calib_save` | `True` | write online IMU calibration to `config/imu_params` (old: `*.bak_<time>`) |
 
@@ -260,7 +249,6 @@ All settings: [docs/configuration.md](docs/configuration.md). KF details: [docs/
 | RobustCap trained at 60 Hz | runs once per camera frame (~30 Hz), no resampling |
 | IIR | 1–2 frames behind the IMU / RobustCap |
 | WT901 accelerometer | assumed +9.81 m/s² up at rest |
-| Calibration | ~25 s of movement in view per session |
 
 ## Based on RT-COSMIK
 
