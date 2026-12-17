@@ -59,27 +59,6 @@ flowchart LR
 | KF update landmarks | filtered landmarks, iterated EKF, Student-t | joint + pelvis state | if pelvis in image |
 | IK | 43 KF landmarks | q | every frame |
 
-### Session timeline
-
-```mermaid
-gantt
-    dateFormat s
-    axisFormat %S s
-    section Output
-    RT-COSMIK (IIR -> IK)            :a1, 0, 25s
-    KF -> IK                         :a2, after a1, 10s
-    section KF
-    IMU calibration + NLF SMPL fits  :b1, 0, 20s
-    RobustCap -> NLF alignment       :b2, after b1, 5s
-    running                          :b3, after b2, 10s
-```
-
-| Phase | Length | What is fitted |
-|---|---|---|
-| `calib` | `kf_calib_s` = 20 s of tracked frames | each IMU vs landmark segment frame (`solve_ab`, as imu-branch); IMU → SMPL; body (bones, landmark offsets) from NLF SMPL every `kf_smpl_every` frames |
-| `align` | `kf_rc_align_s` = 5 s | RobustCap → NLF SMPL rotation per segment |
-| `run` | until `c` / stop | KF landmarks → IK |
-
 ### Code
 
 ```text
